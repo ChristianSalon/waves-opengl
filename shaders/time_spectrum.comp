@@ -1,0 +1,59 @@
+#version 430 core
+
+// 256 threads in block
+layout(local_size_x = 16, local_size_y = 16) in;
+
+// .xy = h0(k), .zw = h0(-k)
+layout(rgba32f, binding = 0) readonly uniform image2D uH0;
+// .xy = height
+layout(rgba32f, binding = 1) writeonly uniform image2D uHeightFreq;
+// .xy = Dx, .zw = Dz
+layout(rgba32f, binding = 2) writeonly uniform image2D uDisplacementFreq;
+
+uniform int uN;
+uniform float uL;
+uniform float uTime;
+
+const float G = 9.81;
+const float PI = 3.14159265359;
+
+vec2 cMul(vec2 a, vec2 b) {
+    return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+
+vec2 cConj(vec2 a) {
+    return vec2(a.x, -a.y);
+}
+
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= uN || id.y >= uN) {
+        return;
+    }
+
+    // [-N/2, N/2)
+    vec2 n = vec2(id) - float(uN) * 0.5;
+    // Wave vector
+    vec2 k = (2.0 * PI * n) / uL;
+    float kLen = max(length(k), 1e-6);
+    vec2 kNorm = k / kLen;
+
+    float omega = sqrt(G * kLen);
+    float c = cos(omega * uTime);
+    float s = sin(omega * uTime);
+
+    vec4 h0Data = imageLoad(uH0, id);
+    vec2 h0 = h0Data.xy;
+    vec2 h0Conj = cConj(h0Data.zw);
+
+    // h(k, t) = h0(k) * e^(iwt) + h0*(-k) * e^(-iwt)
+    vec2 h = cMul(h0, vec2(c, s)) + cMul(h0Conj, vec2(c, -s));
+
+    // Choppy waves
+    // D(k, t) = -i * (k / |k|) * h(k, t)
+    vec2 Dx = cMul(vec2(0.0, -kNorm.x), h);
+    vec2 Dz = cMul(vec2(0.0, -kNorm.y), h);
+
+    imageStore(uHeightFreq, id, vec4(h, 0.0, 0.0));
+    imageStore(uDisplacementFreq, id, vec4(Dx, Dz));
+}

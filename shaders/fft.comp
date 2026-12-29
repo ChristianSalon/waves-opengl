@@ -1,0 +1,77 @@
+#version 430 core
+
+// 256 threads in block
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(rgba32f, binding = 0) readonly uniform image2D uInput;
+layout(rgba32f, binding = 1) writeonly uniform image2D uOutput;
+
+uniform int uN;
+// 1, 2, 4, 8, ..., uN / 2
+uniform int uSubseqLen;
+// 0 = horizontal (rows), 1 = vertical (columns)
+uniform int uDirection;
+// 1 = IFFT, 0 = FFT
+uniform int uInverse;
+
+const float PI = 3.14159265359;
+
+vec2 cMul(vec2 a, vec2 b) {
+    return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= uN || id.y >= uN) {
+        return;
+    }
+
+    // Each thread computes one butterfly (2 outputs),
+    // so only dispatch N/2 threads along the transform axis.
+    int halfN = uN >> 1;
+    int t = (uDirection == 0) ? id.x : id.y; // Butterfly index [0, N/2 - 1]
+    int row = (uDirection == 0) ? id.y : id.x; // Row/column index [0, N - 1]
+
+    if (t >= halfN || row >= uN) {
+        return;
+    }
+
+    // Stockham autosort index math
+    int m = uSubseqLen;
+    int k = t & (m - 1);
+    int j = t - k;
+
+    int inIdx0  = t;
+    int inIdx1  = t + halfN;
+    int outIdx0 = (j << 1) + k;
+    int outIdx1 = outIdx0 + m;
+
+    // Map 1D indices to 2D texel coordinates
+    ivec2 pIn0 = (uDirection == 0) ? ivec2(inIdx0,  row) : ivec2(row, inIdx0);
+    ivec2 pIn1 = (uDirection == 0) ? ivec2(inIdx1,  row) : ivec2(row, inIdx1);
+    ivec2 pOut0 = (uDirection == 0) ? ivec2(outIdx0, row) : ivec2(row, outIdx0);
+    ivec2 pOut1 = (uDirection == 0) ? ivec2(outIdx1, row) : ivec2(row, outIdx1);
+
+    // Twiddle factor: e^(+/- i * PI * k / m)
+    float angle = ((uInverse == 1) ? 1.0 : -1.0) * PI * float(k) / float(m);
+    vec2 twiddle = vec2(cos(angle), sin(angle));
+
+    // Load two complex pairs (.xy = signal A, .zw = signal B)
+    vec4 v0 = imageLoad(uInput, pIn0);
+    vec4 v1 = imageLoad(uInput, pIn1);
+
+    // Butterfly for signal A (.xy — height or Dx)
+    vec2 a0 = v0.xy;
+    vec2 a1 = cMul(twiddle, v1.xy);
+    vec2 outA0 = a0 + a1;
+    vec2 outA1 = a0 - a1;
+
+    // Butterfly for signal B (.zw — unused or Dz)
+    vec2 b0 = v0.zw;
+    vec2 b1 = cMul(twiddle, v1.zw);
+    vec2 outB0 = b0 + b1;
+    vec2 outB1 = b0 - b1;
+
+    imageStore(uOutput, pOut0, vec4(outA0, outB0));
+    imageStore(uOutput, pOut1, vec4(outA1, outB1));
+}

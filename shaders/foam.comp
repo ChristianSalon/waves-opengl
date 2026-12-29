@@ -1,0 +1,63 @@
+#version 430 core
+
+// 256 threads in block
+layout(local_size_x = 16, local_size_y = 16) in;
+
+// .x = Dx, .y = Dy, .z = Dz
+layout(rgba32f, binding = 0) readonly uniform image2D uDisplacementMap;
+// Previous frame foam map (.x = accumulated foam [0, 1])
+layout(rgba32f, binding = 1) readonly uniform image2D uPrevFoamMap;
+// Current frame foam map (.x = persistent foam, .y = instantaneous crest foam, .z = Jacobian)
+layout(rgba32f, binding = 2) writeonly uniform image2D uFoamMap;
+
+uniform int uN;
+uniform float uL;
+uniform float uDeltaTime;
+// Jacobian threshold where foam starts (e.g., 0.85)
+uniform float uFoamBias;
+// Multiplier for new crest foam (e.g., 1.8)
+uniform float uFoamStrength;
+// How fast old foam fades per second (e.g., 0.4)
+uniform float uFoamDecay;
+
+// Seamless wrap for power-of-2 grid
+ivec2 wrapCoord(ivec2 p) {
+    return (p + uN) & (uN - 1);
+}
+
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= uN || id.y >= uN) {
+        return;
+    }
+
+    // Sample 4 direct neighbors from the final world-space displacement map
+    vec3 dispL = imageLoad(uDisplacementMap, wrapCoord(id + ivec2(-1, 0))).xyz;
+    vec3 dispR = imageLoad(uDisplacementMap, wrapCoord(id + ivec2(1, 0))).xyz;
+    vec3 dispD = imageLoad(uDisplacementMap, wrapCoord(id + ivec2(0, -1))).xyz;
+    vec3 dispU = imageLoad(uDisplacementMap, wrapCoord(id + ivec2(0, 1))).xyz;
+
+    // Normalization for central finite differences
+    float invTwoTexel = float(uN) / (2.0 * uL);
+
+    // Partial derivatives of horizontal displacement (Dx, Dz)
+    float dDx_dx = (dispR.x - dispL.x) * invTwoTexel;
+    float dDz_dz = (dispU.z - dispD.z) * invTwoTexel;
+    float dDx_dz = (dispU.x - dispD.x) * invTwoTexel;
+    float dDz_dx = (dispR.z - dispL.z) * invTwoTexel;
+
+    // J = (1 + dDx/dx)(1 + dDz/dz) - (dDx/dz)(dDz/dx)
+    float jxx = 1.0 + dDx_dx;
+    float jzz = 1.0 + dDz_dz;
+    float jacobian = jxx * jzz - dDx_dz * dDz_dx;
+
+    // Instantaneous whitecap foam mask from the Jacobian
+    float crestFoam = clamp((uFoamBias - jacobian) * uFoamStrength, 0.0, 1.0);
+
+    // Accumulate with previous frame
+    float prevFoam = imageLoad(uPrevFoamMap, id).r;
+    float persistentFoam = max(crestFoam, prevFoam - uFoamDecay * uDeltaTime);
+    persistentFoam = clamp(persistentFoam, 0.0, 1.0);
+
+    imageStore(uFoamMap, id, vec4(persistentFoam, crestFoam, jacobian, 1.0));
+}

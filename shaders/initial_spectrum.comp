@@ -1,0 +1,97 @@
+#version 430 core
+
+// 256 threads in block
+layout(local_size_x = 16, local_size_y = 16) in;
+
+// .xy = h0(k), .zw = h0(-k)
+layout(rgba32f, binding = 0) writeonly uniform image2D uH0;
+
+uniform int uN;
+uniform float uL;
+uniform vec2 uWindDir;
+uniform float uWindSpeed;
+uniform float uAmplitude;
+uniform float uSmallWaveCutoff;
+
+const uint SEED = 4u;
+const float G = 9.81;
+const float PI = 3.14159265359;
+const float INV_SQRT2 = 0.70710678118;
+
+uint pcgHash(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float randUniform(inout uint seed) {
+    seed = pcgHash(seed);
+    return max(float(seed) / 4294967296.0, 1e-6);
+}
+
+// Box-Muller transform
+vec2 gaussianRandom(ivec2 id, uint offset) {
+    uint seed = pcgHash(uint(id.x) + pcgHash(uint(id.y) + pcgHash(offset)));
+
+    float u1 = randUniform(seed);
+    float u2 = randUniform(seed);
+
+    float r = sqrt(-2.0 * log(u1));
+    float theta = 2.0 * PI * u2;
+
+    return vec2(r * cos(theta), r * sin(theta));
+}
+
+float phillipsSpectrum(
+    vec2  k,
+    vec2  windDir,
+    float windSpeed,
+    float amplitude,
+    float smallLength
+) {
+    float kLenSquared = dot(k, k);
+    if (kLenSquared < 1e-6) {
+        return 0.0;
+    }
+
+    float kLen = sqrt(kLenSquared);
+    float L = (windSpeed * windSpeed) / G;
+    float LSquared = L * L;
+
+    vec2 kNorm = k / kLen;
+    float kDotW = dot(kNorm, normalize(windDir));
+    float cosineFactor = kDotW * kDotW;
+
+    // Phillips spectrum
+    float p = amplitude * (exp(-1.0 / (kLenSquared * LSquared)) / (kLenSquared * kLenSquared)) * cosineFactor;
+
+    // Damping factor for very small waves
+    float l2 = smallLength * smallLength;
+    float damping = exp(-kLenSquared * l2);
+
+    return p * damping;
+}
+
+void main() {
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= uN || id.y >= uN) {
+        return;
+    }
+
+    // [-N/2, N/2)
+    vec2 n = vec2(id) - float(uN) * 0.5;
+    // Wave vector
+    vec2 k = (2.0 * PI * n) / uL;
+
+    // h0(k)
+    vec2 g0 = gaussianRandom(id, SEED);
+    float p0 = phillipsSpectrum(k, uWindDir, uWindSpeed, uAmplitude, uSmallWaveCutoff);
+    vec2 h0 = INV_SQRT2 * g0 * sqrt(p0);
+
+    // h0(-k)
+    vec2 g1 = gaussianRandom(id, SEED + 1u);
+    float p1 = phillipsSpectrum(-k, uWindDir, uWindSpeed, uAmplitude, uSmallWaveCutoff);
+    vec2 h0Neg = g1 * sqrt(p1) * INV_SQRT2;
+
+    imageStore(uH0, id, vec4(h0, h0Neg));
+}
