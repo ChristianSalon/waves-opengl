@@ -12,8 +12,8 @@ uniform vec2 uWindDir;
 uniform float uWindSpeed;
 uniform float uAmplitude;
 uniform float uSmallWaveCutoff;
+uniform uint uSeed;
 
-const uint SEED = 4u;
 const float G = 9.81;
 const float PI = 3.14159265359;
 const float INV_SQRT2 = 0.70710678118;
@@ -43,8 +43,8 @@ vec2 gaussianRandom(ivec2 id, uint offset) {
 }
 
 float phillipsSpectrum(
-    vec2  k,
-    vec2  windDir,
+    vec2 k,
+    vec2 windDir,
     float windSpeed,
     float amplitude,
     float smallLength
@@ -83,15 +83,19 @@ void main() {
     // Wave vector
     vec2 k = (2.0 * PI * n) / uL;
 
+    // Normalize Phillips spectrum
+    float dk = (2.0 * PI) / uL;
+    float phillipsScale = dk * dk;
+
+    vec2 g0 = gaussianRandom(id, uSeed);
+    
     // h0(k)
-    vec2 g0 = gaussianRandom(id, SEED);
-    float p0 = phillipsSpectrum(k, uWindDir, uWindSpeed, uAmplitude, uSmallWaveCutoff);
+    float p0 = phillipsSpectrum(k, uWindDir, uWindSpeed, uAmplitude, uSmallWaveCutoff) * phillipsScale;
     vec2 h0 = INV_SQRT2 * g0 * sqrt(p0);
 
     // h0(-k)
-    vec2 g1 = gaussianRandom(id, SEED + 1u);
-    float p1 = phillipsSpectrum(-k, uWindDir, uWindSpeed, uAmplitude, uSmallWaveCutoff);
-    vec2 h0Neg = g1 * sqrt(p1) * INV_SQRT2;
+    float p1 = phillipsSpectrum(-k, uWindDir, uWindSpeed, uAmplitude, uSmallWaveCutoff) * phillipsScale;
+    vec2 h0Neg = INV_SQRT2 * g0 * sqrt(p1);
 
     imageStore(uH0, id, vec4(h0, h0Neg));
 }

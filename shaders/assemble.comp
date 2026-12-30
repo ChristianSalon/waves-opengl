@@ -15,6 +15,8 @@ uniform int uN;
 uniform float uL;
 // Horizontal displacement factor
 uniform float uChoppiness;
+// Vertical wave amplitude multiplier
+uniform float uHeightScale;
 
 // Seamless wrap for power-of-2 grid
 ivec2 wrapCoord(ivec2 p) {
@@ -28,7 +30,7 @@ float signFlip(ivec2 p) {
 
 float loadHeight(ivec2 p) {
     ivec2 c = wrapCoord(p);
-    float norm = signFlip(c) / float(uN * uN);
+    float norm = signFlip(c);
     return imageLoad(uHeightIFFT, c).x * norm * uHeightScale;
 }
 
@@ -38,10 +40,10 @@ void main() {
         return;
     }
 
-    float norm = signFlip(id) / float(uN * uN);
+    float norm = signFlip(id);
 
     // World-space displacement (Dx, Dy, Dz)
-    float dy = imageLoad(uHeightIFFT, id).x * norm;
+    float dy = imageLoad(uHeightIFFT, id).x * norm * uHeightScale;
     vec4 d = imageLoad(uDisplacementIFFT, id);
     float dx = d.x * norm * uChoppiness;
     float dz = d.z * norm * uChoppiness;
