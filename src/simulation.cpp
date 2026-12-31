@@ -61,18 +61,23 @@ void OceanSimulation::initialize() {
 
 GLuint OceanSimulation::createTexture2D(bool generateMipmaps, bool repeat) const {
     GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, m_params->N, m_params->N, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glCreateTextures(GL_TEXTURE_2D, 1, &tex);
+
+    int levels = generateMipmaps ? 1 + static_cast<int>(std::floor(std::log2(m_params->N))) : 1;
+
+    glTextureStorage2D(tex, levels, GL_RGBA32F, m_params->N, m_params->N);
 
     GLint wrap = repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, generateMipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTextureParameteri(tex, GL_TEXTURE_WRAP_S, wrap);
+    glTextureParameteri(tex, GL_TEXTURE_WRAP_T, wrap);
+    glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, generateMipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+
+    float zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    glClearTexImage(tex, 0, GL_RGBA, GL_FLOAT, zero);
 
     if (generateMipmaps) {
-        glGenerateMipmap(GL_TEXTURE_2D);
+        glGenerateTextureMipmap(tex);
     }
 
     return tex;
@@ -124,27 +129,25 @@ void OceanSimulation::createGridMesh() {
 
     m_indexCount = static_cast<unsigned int>(indices.size());
 
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glGenBuffers(1, &m_ebo);
+    glCreateBuffers(1, &m_vbo);
+    glNamedBufferStorage(m_vbo, vertices.size() * sizeof(float), vertices.data(), 0);
 
-    glBindVertexArray(m_vao);
+    glCreateBuffers(1, &m_ebo);
+    glNamedBufferStorage(m_ebo, indices.size() * sizeof(unsigned int), indices.data(), 0);
 
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_STATIC_DRAW);
+    glCreateVertexArrays(1, &m_vao);
+    glVertexArrayVertexBuffer(m_vao, 0, m_vbo, 0, 5 * sizeof(float));
+    glVertexArrayElementBuffer(m_vao, m_ebo);
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned int), indices.data(), GL_STATIC_DRAW);
+    // layout(location = 0) in vec3 iPos
+    glEnableVertexArrayAttrib(m_vao, 0);
+    glVertexArrayAttribFormat(m_vao, 0, 3, GL_FLOAT, GL_FALSE, 0);
+    glVertexArrayAttribBinding(m_vao, 0, 0);
 
-    // layout(location = 0) in vec3 aPos;
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
-
-    // layout(location = 1) in vec2 aUV;
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
-
-    glBindVertexArray(0);
+    // layout(location = 1) in vec2 iUV
+    glEnableVertexArrayAttrib(m_vao, 1);
+    glVertexArrayAttribFormat(m_vao, 1, 2, GL_FLOAT, GL_FALSE, 3 * sizeof(float));
+    glVertexArrayAttribBinding(m_vao, 1, 0);
 }
 
 void OceanSimulation::generateInitialSpectrum() {
@@ -152,13 +155,14 @@ void OceanSimulation::generateInitialSpectrum() {
 
     glUseProgram(m_h0CompShader);
 
-    glUniform1i(glGetUniformLocation(m_h0CompShader, "uN"), m_params->N);
-    glUniform1f(glGetUniformLocation(m_h0CompShader, "uL"), m_params->L);
-    glUniform2f(glGetUniformLocation(m_h0CompShader, "uWindDir"), w.x, w.y);
-    glUniform1f(glGetUniformLocation(m_h0CompShader, "uWindSpeed"), m_params->windSpeed);
-    glUniform1f(glGetUniformLocation(m_h0CompShader, "uAmplitude"), m_params->amplitude);
-    glUniform1f(glGetUniformLocation(m_h0CompShader, "uSmallWaveCutoff"), m_params->smallWaveCutoff);
-    glUniform1ui(glGetUniformLocation(m_h0CompShader, "uSeed"), m_params->seed);
+    glProgramUniform1i(m_h0CompShader, glGetUniformLocation(m_h0CompShader, "uN"), m_params->N);
+    glProgramUniform1f(m_h0CompShader, glGetUniformLocation(m_h0CompShader, "uL"), m_params->L);
+    glProgramUniform2f(m_h0CompShader, glGetUniformLocation(m_h0CompShader, "uWindDir"), w.x, w.y);
+    glProgramUniform1f(m_h0CompShader, glGetUniformLocation(m_h0CompShader, "uWindSpeed"), m_params->windSpeed);
+    glProgramUniform1f(m_h0CompShader, glGetUniformLocation(m_h0CompShader, "uAmplitude"), m_params->amplitude);
+    glProgramUniform1f(m_h0CompShader, glGetUniformLocation(m_h0CompShader, "uSmallWaveCutoff"),
+                       m_params->smallWaveCutoff);
+    glProgramUniform1ui(m_h0CompShader, glGetUniformLocation(m_h0CompShader, "uSeed"), m_params->seed);
 
     glBindImageTexture(0, m_h0Tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
 
@@ -169,21 +173,22 @@ void OceanSimulation::generateInitialSpectrum() {
 
 void OceanSimulation::run2DIFFT(GLuint targetTex) {
     glUseProgram(m_fftCompShader);
-    glUniform1i(glGetUniformLocation(m_fftCompShader, "uN"), m_params->N);
-    glUniform1i(glGetUniformLocation(m_fftCompShader, "uInverse"), 1);
+
+    glProgramUniform1i(m_fftCompShader, glGetUniformLocation(m_fftCompShader, "uN"), m_params->N);
+    glProgramUniform1i(m_fftCompShader, glGetUniformLocation(m_fftCompShader, "uInverse"), 1);
 
     const int stages = static_cast<int>(std::log2(m_params->N));
     GLuint src = targetTex;
     GLuint dst = m_pingPongTex;
 
     for (int dir = 0; dir <= 1; dir++) {
-        glUniform1i(glGetUniformLocation(m_fftCompShader, "uDirection"), dir);
+        glProgramUniform1i(m_fftCompShader, glGetUniformLocation(m_fftCompShader, "uDirection"), dir);
 
         GLuint groupsX = (dir == 0) ? ((m_params->N / 2) + 15) / 16 : (m_params->N + 15) / 16;
         GLuint groupsY = (dir == 0) ? (m_params->N + 15) / 16 : ((m_params->N / 2) + 15) / 16;
 
         for (int s = 0; s < stages; s++) {
-            glUniform1i(glGetUniformLocation(m_fftCompShader, "uSubseqLen"), 1 << s);
+            glProgramUniform1i(m_fftCompShader, glGetUniformLocation(m_fftCompShader, "uSubseqLen"), 1 << s);
 
             glBindImageTexture(0, src, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA32F);
             glBindImageTexture(1, dst, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
@@ -203,9 +208,10 @@ void OceanSimulation::update(float simTime, float deltaTime) {
 
     // Simulation step
     glUseProgram(m_timeCompShader);
-    glUniform1i(glGetUniformLocation(m_timeCompShader, "uN"), m_params->N);
-    glUniform1f(glGetUniformLocation(m_timeCompShader, "uL"), m_params->L);
-    glUniform1f(glGetUniformLocation(m_timeCompShader, "uTime"), simTime);
+
+    glProgramUniform1i(m_timeCompShader, glGetUniformLocation(m_timeCompShader, "uN"), m_params->N);
+    glProgramUniform1f(m_timeCompShader, glGetUniformLocation(m_timeCompShader, "uL"), m_params->L);
+    glProgramUniform1f(m_timeCompShader, glGetUniformLocation(m_timeCompShader, "uTime"), simTime);
 
     glBindImageTexture(0, m_h0Tex, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA32F);
     glBindImageTexture(1, m_heightFreqTex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
@@ -220,10 +226,13 @@ void OceanSimulation::update(float simTime, float deltaTime) {
 
     // Assemble displacement and normal maps
     glUseProgram(m_assembleCompShader);
-    glUniform1i(glGetUniformLocation(m_assembleCompShader, "uN"), m_params->N);
-    glUniform1f(glGetUniformLocation(m_assembleCompShader, "uL"), m_params->L);
-    glUniform1f(glGetUniformLocation(m_assembleCompShader, "uChoppiness"), m_params->choppiness);
-    glUniform1f(glGetUniformLocation(m_assembleCompShader, "uHeightScale"), m_params->heightScale);
+
+    glProgramUniform1i(m_assembleCompShader, glGetUniformLocation(m_assembleCompShader, "uN"), m_params->N);
+    glProgramUniform1f(m_assembleCompShader, glGetUniformLocation(m_assembleCompShader, "uL"), m_params->L);
+    glProgramUniform1f(m_assembleCompShader, glGetUniformLocation(m_assembleCompShader, "uChoppiness"),
+                       m_params->choppiness);
+    glProgramUniform1f(m_assembleCompShader, glGetUniformLocation(m_assembleCompShader, "uHeightScale"),
+                       m_params->heightScale);
 
     glBindImageTexture(0, m_heightFreqTex, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA32F);
     glBindImageTexture(1, m_displacementFreqTex, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA32F);
@@ -238,12 +247,14 @@ void OceanSimulation::update(float simTime, float deltaTime) {
     int currIdx = 1 - m_foamIdx;
 
     glUseProgram(m_foamCompShader);
-    glUniform1i(glGetUniformLocation(m_foamCompShader, "uN"), m_params->N);
-    glUniform1f(glGetUniformLocation(m_foamCompShader, "uL"), m_params->L);
-    glUniform1f(glGetUniformLocation(m_foamCompShader, "uDeltaTime"), deltaTime);
-    glUniform1f(glGetUniformLocation(m_foamCompShader, "uFoamBias"), m_params->foamBias);
-    glUniform1f(glGetUniformLocation(m_foamCompShader, "uFoamStrength"), m_params->foamStrength);
-    glUniform1f(glGetUniformLocation(m_foamCompShader, "uFoamDecay"), m_params->foamDecay);
+
+    glProgramUniform1i(m_foamCompShader, glGetUniformLocation(m_foamCompShader, "uN"), m_params->N);
+    glProgramUniform1f(m_foamCompShader, glGetUniformLocation(m_foamCompShader, "uL"), m_params->L);
+    glProgramUniform1f(m_foamCompShader, glGetUniformLocation(m_foamCompShader, "uDeltaTime"), deltaTime);
+    glProgramUniform1f(m_foamCompShader, glGetUniformLocation(m_foamCompShader, "uFoamBias"), m_params->foamBias);
+    glProgramUniform1f(m_foamCompShader, glGetUniformLocation(m_foamCompShader, "uFoamStrength"),
+                       m_params->foamStrength);
+    glProgramUniform1f(m_foamCompShader, glGetUniformLocation(m_foamCompShader, "uFoamDecay"), m_params->foamDecay);
 
     glBindImageTexture(0, m_displacementTex, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA32F);
     glBindImageTexture(1, m_foamTex[prevIdx], 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA32F);
@@ -255,41 +266,38 @@ void OceanSimulation::update(float simTime, float deltaTime) {
     m_foamIdx = currIdx;
 
     // Generate mipmaps on normal map to prevent aliasing
-    glBindTexture(GL_TEXTURE_2D, m_normalTex);
-    glGenerateMipmap(GL_TEXTURE_2D);
+    glGenerateTextureMipmap(m_normalTex);
 }
 
 void OceanSimulation::render(const glm::mat4& viewProj, const glm::vec3& cameraPos) const {
+    glm::vec3 sunDir = m_params->getSunDir();
+
     glUseProgram(m_oceanShader);
 
-    glUniform3fv(glGetUniformLocation(m_oceanShader, "uCameraPos"), 1, glm::value_ptr(cameraPos));
-    glUniformMatrix4fv(glGetUniformLocation(m_oceanShader, "uViewProj"), 1, GL_FALSE, glm::value_ptr(viewProj));
-    glUniform1f(glGetUniformLocation(m_oceanShader, "uTileScale"), m_params->tileScale);
+    glProgramUniform3fv(m_oceanShader, glGetUniformLocation(m_oceanShader, "uCameraPos"), 1, glm::value_ptr(cameraPos));
+    glProgramUniformMatrix4fv(m_oceanShader, glGetUniformLocation(m_oceanShader, "uViewProj"), 1, GL_FALSE,
+                              glm::value_ptr(viewProj));
+    glProgramUniform1f(m_oceanShader, glGetUniformLocation(m_oceanShader, "uTileScale"), m_params->tileScale);
 
-    glm::vec3 sunDir = m_params->getSunDir();
-    glUniform3fv(glGetUniformLocation(m_oceanShader, "uSunDir"), 1, glm::value_ptr(sunDir));
-    glUniform3fv(glGetUniformLocation(m_oceanShader, "uSunColor"), 1, glm::value_ptr(m_params->sunColor));
-    glUniform3fv(glGetUniformLocation(m_oceanShader, "uDeepColor"), 1, glm::value_ptr(m_params->deepColor));
-    glUniform3fv(glGetUniformLocation(m_oceanShader, "uScatterColor"), 1, glm::value_ptr(m_params->scatterColor));
-    glUniform1f(glGetUniformLocation(m_oceanShader, "uSpecPower"), m_params->specPower);
-    glUniform1f(glGetUniformLocation(m_oceanShader, "uSpecStrength"), m_params->specStrength);
+    glProgramUniform3fv(m_oceanShader, glGetUniformLocation(m_oceanShader, "uSunDir"), 1, glm::value_ptr(sunDir));
+    glProgramUniform3fv(m_oceanShader, glGetUniformLocation(m_oceanShader, "uSunColor"), 1,
+                        glm::value_ptr(m_params->sunColor));
+    glProgramUniform3fv(m_oceanShader, glGetUniformLocation(m_oceanShader, "uDeepColor"), 1,
+                        glm::value_ptr(m_params->deepColor));
+    glProgramUniform3fv(m_oceanShader, glGetUniformLocation(m_oceanShader, "uScatterColor"), 1,
+                        glm::value_ptr(m_params->scatterColor));
+    glProgramUniform1f(m_oceanShader, glGetUniformLocation(m_oceanShader, "uSpecPower"), m_params->specPower);
+    glProgramUniform1f(m_oceanShader, glGetUniformLocation(m_oceanShader, "uSpecStrength"), m_params->specStrength);
 
-    // Bind textures matching ocean.vert / ocean.frag texture units
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, m_displacementTex);
-    glUniform1i(glGetUniformLocation(m_oceanShader, "uDisplacementMap"), 0);
+    glProgramUniform1i(m_oceanShader, glGetUniformLocation(m_oceanShader, "uDisplacementMap"), 0);
+    glProgramUniform1i(m_oceanShader, glGetUniformLocation(m_oceanShader, "uNormalMap"), 1);
+    glProgramUniform1i(m_oceanShader, glGetUniformLocation(m_oceanShader, "uFoamMap"), 2);
+    glProgramUniform1i(m_oceanShader, glGetUniformLocation(m_oceanShader, "uSkybox"), 3);
 
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, m_normalTex);
-    glUniform1i(glGetUniformLocation(m_oceanShader, "uNormalMap"), 1);
-
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, m_foamTex[m_foamIdx]);
-    glUniform1i(glGetUniformLocation(m_oceanShader, "uFoamMap"), 2);
-
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, m_skyboxTex);
-    glUniform1i(glGetUniformLocation(m_oceanShader, "uSkybox"), 3);
+    glBindTextureUnit(0, m_displacementTex);
+    glBindTextureUnit(1, m_normalTex);
+    glBindTextureUnit(2, m_foamTex[m_foamIdx]);
+    glBindTextureUnit(3, m_skyboxTex);
 
     glBindVertexArray(m_vao);
     glDrawElements(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr);
@@ -297,21 +305,19 @@ void OceanSimulation::render(const glm::mat4& viewProj, const glm::vec3& cameraP
 }
 
 void OceanSimulation::renderSkybox(const glm::mat4& view, const glm::mat4& proj) const {
+    glm::mat4 viewProjNoTranslation = proj * glm::mat4(glm::mat3(view));
+
     glDepthFunc(GL_LEQUAL);
     glUseProgram(m_skyboxShader);
 
-    glm::mat4 viewProjNoTranslation = proj * glm::mat4(glm::mat3(view));
-    glUniformMatrix4fv(glGetUniformLocation(m_skyboxShader, "uViewProjNoTranslation"), 1, GL_FALSE,
-                       glm::value_ptr(viewProjNoTranslation));
+    glProgramUniformMatrix4fv(m_skyboxShader, glGetUniformLocation(m_skyboxShader, "uViewProjNoTranslation"), 1,
+                              GL_FALSE, glm::value_ptr(viewProjNoTranslation));
+    glProgramUniform1i(m_skyboxShader, glGetUniformLocation(m_skyboxShader, "uSkybox"), 0);
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, m_skyboxTex);
-    glUniform1i(glGetUniformLocation(m_skyboxShader, "uSkybox"), 0);
-
+    glBindTextureUnit(0, m_skyboxTex);
     glBindVertexArray(m_skyboxVAO);
     glDrawArrays(GL_TRIANGLES, 0, 36);
     glBindVertexArray(0);
-
     glDepthFunc(GL_LESS);
 }
 
@@ -427,41 +433,49 @@ void OceanSimulation::createSkyboxMesh() {
                               -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 1.0f,  1.0f,  -1.0f, -1.0f,
                               1.0f,  -1.0f, -1.0f, -1.0f, -1.0f, 1.0f,  1.0f,  -1.0f, 1.0f};
 
-    glGenVertexArrays(1, &m_skyboxVAO);
-    glGenBuffers(1, &m_skyboxVBO);
-    glBindVertexArray(m_skyboxVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_skyboxVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(skyboxVertices), skyboxVertices, GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-    glBindVertexArray(0);
+    glCreateBuffers(1, &m_skyboxVBO);
+    glNamedBufferStorage(m_skyboxVBO, sizeof(skyboxVertices), skyboxVertices, 0);
+
+    glCreateVertexArrays(1, &m_skyboxVAO);
+    glVertexArrayVertexBuffer(m_skyboxVAO, 0, m_skyboxVBO, 0, 3 * sizeof(float));
+
+    glEnableVertexArrayAttrib(m_skyboxVAO, 0);
+    glVertexArrayAttribFormat(m_skyboxVAO, 0, 3, GL_FLOAT, GL_FALSE, 0);
+    glVertexArrayAttribBinding(m_skyboxVAO, 0, 0);
 }
 
 GLuint OceanSimulation::loadCubemap(const std::vector<std::string>& faces) {
     GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, tex);
+    glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &tex);
 
     // stbi_set_flip_vertically_on_load(false);
 
+    bool storageAllocated = false;
     int width, height, channelCount;
+
     for (unsigned int i = 0; i < faces.size(); i++) {
         unsigned char* data = stbi_load(faces[i].c_str(), &width, &height, &channelCount, 0);
         if (data) {
             GLenum format = (channelCount == 4) ? GL_RGBA : GL_RGB;
-            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE,
-                         data);
+            GLenum internalFormat = (channelCount == 4) ? GL_RGBA8 : GL_RGB8;
+
+            if (!storageAllocated) {
+                glTextureStorage2D(tex, 1, internalFormat, width, height);
+                storageAllocated = true;
+            }
+
+            glTextureSubImage3D(tex, 0, 0, 0, static_cast<GLint>(i), width, height, 1, format, GL_UNSIGNED_BYTE, data);
             stbi_image_free(data);
         } else {
             std::cerr << "Cubemap failed to load: " << faces[i] << "\n";
         }
     }
 
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTextureParameteri(tex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(tex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(tex, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 
     return tex;
 }
