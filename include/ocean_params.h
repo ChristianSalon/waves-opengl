@@ -33,7 +33,7 @@ struct OceanParams {
     glm::vec3 scatterColor{0.04f, 0.35f, 0.32f};
     float specPower{256.0f};
     float specStrength{1.8f};
-    float tileScale{4.0f};
+    float tileScale{1.0f};
 
     glm::vec2 getWindDir() const {
         float rad = glm::radians(windAngleDeg);

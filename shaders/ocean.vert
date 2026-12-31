@@ -7,6 +7,7 @@ uniform sampler2D uDisplacementMap;
 uniform vec3 uCameraPos;
 uniform mat4 uViewProj;
 uniform float uTileScale;
+uniform float uMeshScale;
 
 out vec3 vWorldPos;
 out vec2 vUV;
@@ -16,7 +17,8 @@ void main() {
     vUV = iUV * uTileScale;
 
     vec3 displacement = texture(uDisplacementMap, vUV).xyz;
-    vWorldPos = iPos + displacement;
+    vec3 basePos = vec3(iPos.x * uMeshScale, 0.0, iPos.z * uMeshScale);
+    vWorldPos = basePos + displacement;
     vWaveHeight = displacement.y;
 
     gl_Position = uViewProj * vec4(vWorldPos, 1.0);

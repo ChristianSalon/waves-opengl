@@ -91,16 +91,16 @@ void OceanSimulation::createGridMesh() {
     // x, y, z, u, v
     vertices.reserve(verticesPerSide * verticesPerSide * 5);
 
-    const float meshSize = m_params->L * m_params->tileScale;
-    const float halfSize = meshSize * 0.5f;
+    m_baseMeshSize = m_params->L * m_params->tileScale;
+    const float halfSize = m_baseMeshSize * 0.5f;
 
     for (int z = 0; z < verticesPerSide; z++) {
         float v = static_cast<float>(z) / static_cast<float>(m_params->N); // [0, 1]
-        float posZ = -halfSize + v * meshSize;                             // [-N/2, N/2]
+        float posZ = -halfSize + v * m_baseMeshSize;                       // [-N/2, N/2]
 
         for (int x = 0; x < verticesPerSide; ++x) {
             float u = static_cast<float>(x) / static_cast<float>(m_params->N); // [0, 1]
-            float posX = -halfSize + u * meshSize;                             // [-N/2, N/2]
+            float posX = -halfSize + u * m_baseMeshSize;                       // [-N/2, N/2]
 
             vertices.push_back(posX);
             vertices.push_back(0.0f);
@@ -270,6 +270,7 @@ void OceanSimulation::update(float simTime, float deltaTime) {
 }
 
 void OceanSimulation::render(const glm::mat4& viewProj, const glm::vec3& cameraPos) const {
+    float meshScale = (m_params->L * m_params->tileScale) / m_baseMeshSize;
     glm::vec3 sunDir = m_params->getSunDir();
 
     glUseProgram(m_oceanShader);
@@ -288,6 +289,7 @@ void OceanSimulation::render(const glm::mat4& viewProj, const glm::vec3& cameraP
                         glm::value_ptr(m_params->scatterColor));
     glProgramUniform1f(m_oceanShader, glGetUniformLocation(m_oceanShader, "uSpecPower"), m_params->specPower);
     glProgramUniform1f(m_oceanShader, glGetUniformLocation(m_oceanShader, "uSpecStrength"), m_params->specStrength);
+    glProgramUniform1f(m_oceanShader, glGetUniformLocation(m_oceanShader, "uMeshScale"), meshScale);
 
     glProgramUniform1i(m_oceanShader, glGetUniformLocation(m_oceanShader, "uDisplacementMap"), 0);
     glProgramUniform1i(m_oceanShader, glGetUniformLocation(m_oceanShader, "uNormalMap"), 1);
@@ -448,7 +450,8 @@ GLuint OceanSimulation::loadCubemap(const std::vector<std::string>& faces) {
     GLuint tex = 0;
     glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &tex);
 
-    // stbi_set_flip_vertically_on_load(false);
+    stbi_set_flip_vertically_on_load(false);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
     bool storageAllocated = false;
     int width, height, channelCount;

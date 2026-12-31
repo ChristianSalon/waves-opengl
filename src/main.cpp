@@ -81,7 +81,7 @@ static void drawOceanUI(std::shared_ptr<OceanParams> params, bool& rebuildSpectr
         ImGui::SliderFloat("Time Scale", &params->timeScale, 0.0f, 4.0f, "%.2fx");
         ImGui::SliderFloat("Choppiness (lambda)", &params->choppiness, 0.0f, 3.0f, "%.2f");
         ImGui::SliderFloat("Height Scale", &params->heightScale, 0.01f, 3.0f, "%.2f");
-        ImGui::SliderFloat("Tile Scale", &params->tileScale, 1.0f, 8.0f, "%.1f");
+        ImGui::SliderFloat("Tile Scale", &params->tileScale, 1.0f, 32.0f, "%.1f");
     }
 
     // Foam

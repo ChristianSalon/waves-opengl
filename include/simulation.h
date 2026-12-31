@@ -60,6 +60,7 @@ class OceanSimulation {
     // Ocean pipeline info
     int m_foamIdx{0};
     unsigned int m_indexCount{0};
+    float m_baseMeshSize{1.0f};
 
     // Skybox
     GLuint m_skyboxShader{0};
